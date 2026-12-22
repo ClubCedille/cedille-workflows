@@ -37,6 +37,49 @@ for the pattern and worked examples). The gate-level downgrade above exists
 for findings that show up before someone gets around to adding that patch —
 e.g. right after a chart version bump.
 
+## Kyverno policy dry-run (`kyverno-policy-check.yml`)
+
+`kyverno-policy-check.yml` builds the kustomization roots touched by a PR and
+evaluates the rendered manifests with the Kyverno CLI against the repo's
+blocking `ValidatingPolicy` resources. It catches manifests that pass
+`kubeconform` / `kube-score` but would be rejected by the Kyverno admission
+webhook during an Argo CD sync.
+
+Repos that call `kubernetes-repo-standards.yml` get this job automatically; it
+skips successfully when the policy directory is absent (or when no change
+touches the configured roots). The engine is also available as a composite
+action (`.github/actions/kyverno-policy-check`) for custom workflows:
+
+```yaml
+- uses: clubcedille/cedille-workflows/.github/actions/kyverno-policy-check@master
+  with:
+    changed-files: ${{ steps.changed-files.outputs.all_changed_files }}
+    # all: "true"   # full sweep instead of changed roots
+```
+
+- Policies are read from `system/kyverno/policies` by default (`policy-dir`
+  input).
+- Roots are `apps bases system common` by default (`roots` input).
+- Only `ValidatingPolicy` resources whose `validationActions` contain `Deny`
+  are enforced. `Warn` / `Audit` policies and
+  `MutatingPolicy` / `GeneratingPolicy` do not reject requests and are
+  skipped.
+- `PolicyException` resources found in the policy directory are applied, so
+  existing exceptions are honoured.
+- If a policy file changes, the workflow sweeps every kustomization. Build
+  failures during that sweep are warnings, so an unrelated broken chart does
+  not block the policy result; build failures for roots touched by a normal PR
+  are errors.
+- Repos without a policy directory or without a blocking policy skip the check
+  successfully.
+
+This is deliberately an offline CLI check rather than a server-side
+`kubectl apply --dry-run=server`: it needs no cluster credentials, is
+deterministic, and cannot mutate cluster state. A true webhook dry-run is
+possible with a dedicated kubeconfig and a ServiceAccount, but it requires
+network access to the API server and is better suited to a manual or scheduled
+job against a staging cluster.
+
 ## OpenTofu plan summary (`tofu-plan-summary`)
 
 `tofu-plan-summary` posts one consolidated PR comment for a matrix of OpenTofu

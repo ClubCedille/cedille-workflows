@@ -1,0 +1,90 @@
+name: Kyverno Policy Check
+
+description: >-
+  Builds the kustomize overlays touched by a pull request and evaluates them
+  with the Kyverno CLI against the repo's blocking ValidatingPolicies. This is
+  an offline dry-run of the admission webhooks: it catches manifests that would
+  be rejected during an Argo CD sync without needing cluster credentials.
+
+inputs:
+  changed-files:
+    description: >-
+      Space-separated list of changed files, as produced by
+      `tj-actions/changed-files` (`all_changed_files`). Ignored when `all` is
+      true.
+    required: false
+    default: ""
+  all:
+    description: Validate every kustomization instead of only changed roots.
+    required: false
+    default: "false"
+  policy-dir:
+    description: Directory containing the Kyverno policy manifests.
+    required: false
+    default: system/kyverno/policies
+  roots:
+    description: Space-separated kustomization roots to scan.
+    required: false
+    default: apps bases system common
+  kyverno-version:
+    description: Kyverno CLI version to install. Keep it in sync with the chart.
+    required: false
+    default: v1.20.0
+  yq-version:
+    description: yq version to install.
+    required: false
+    default: v4.44.3
+
+runs:
+  using: composite
+  steps:
+    - name: Setup kubectl
+      uses: azure/setup-kubectl@v4
+
+    - name: Setup Helm
+      uses: azure/setup-helm@v4
+
+    - name: Install Kyverno CLI
+      shell: bash
+      env:
+        KYVERNO_VERSION: ${{ inputs.kyverno-version }}
+        BIN_DIR: ${{ runner.temp }}/bin
+      run: |
+        set -euo pipefail
+        mkdir -p "$BIN_DIR"
+        curl -sSL "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/kyverno-cli_${KYVERNO_VERSION}_linux_x86_64.tar.gz" \
+          | tar xz -C "$BIN_DIR" kyverno
+        echo "$BIN_DIR" >> "$GITHUB_PATH"
+        "$BIN_DIR/kyverno" version
+
+    - name: Install yq
+      shell: bash
+      env:
+        YQ_VERSION: ${{ inputs.yq-version }}
+        BIN_DIR: ${{ runner.temp }}/bin
+      run: |
+        set -euo pipefail
+        mkdir -p "$BIN_DIR"
+        curl -sSL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64" \
+          -o "$BIN_DIR/yq"
+        chmod +x "$BIN_DIR/yq"
+        echo "$BIN_DIR" >> "$GITHUB_PATH"
+        "$BIN_DIR/yq" --version
+
+    - name: Run Kyverno policy check
+      shell: bash
+      env:
+        CHANGED_FILES: ${{ inputs.changed-files }}
+        ALL: ${{ inputs.all }}
+        KYVERNO_POLICY_DIR: ${{ inputs.policy-dir }}
+        KYVERNO_ROOTS: ${{ inputs.roots }}
+      run: |
+        set -euo pipefail
+        args=()
+        if [ "$ALL" = "true" ]; then
+          args+=(--all)
+        else
+          read -r -a files <<< "$(printf '%s' "$CHANGED_FILES" | tr '\n' ' ')"
+          args+=("${files[@]}")
+        fi
+        bash "${{ github.action_path }}/kyverno-policy-check.sh" "${args[@]}"

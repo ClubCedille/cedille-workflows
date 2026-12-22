@@ -1,0 +1,84 @@
+name: kyverno-policy-check
+
+on:
+  workflow_call:
+    inputs:
+      policy-dir:
+        description: Directory containing the Kyverno policy manifests.
+        required: false
+        type: string
+        default: system/kyverno/policies
+      roots:
+        description: Space-separated kustomization roots to scan.
+        required: false
+        type: string
+        default: apps bases system common
+      kyverno-version:
+        description: Kyverno CLI version to install. Keep it in sync with the chart.
+        required: false
+        type: string
+        default: v1.20.0
+      yq-version:
+        description: yq version to install.
+        required: false
+        type: string
+        default: v4.44.3
+
+concurrency:
+  group: kyverno-policy-check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kyverno-policy-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check for Kyverno policies
+        id: policies
+        shell: bash
+        env:
+          POLICY_DIR: ${{ inputs.policy-dir }}
+        run: |
+          if [ -d "$POLICY_DIR" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No policy directory at $POLICY_DIR; skipping Kyverno policy check."
+          fi
+
+      - name: Get changed files
+        id: changed-files
+        uses: tj-actions/changed-files@cf79a64fed8a943fb1073260883d08fe0dfb4e56
+
+      - name: Check for relevant changes
+        id: relevant
+        shell: bash
+        env:
+          CHANGED_FILES: ${{ steps.changed-files.outputs.all_changed_files }}
+          ROOTS: ${{ inputs.roots }}
+        run: |
+          found=false
+          for f in $CHANGED_FILES; do
+            for root in $ROOTS; do
+              case "$f" in
+                "$root"/*)
+                  found=true
+                  break 2
+                  ;;
+              esac
+            done
+          done
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+
+      - name: Validate manifests against Kyverno deny policies
+        if: steps.policies.outputs.found == 'true' && steps.relevant.outputs.found == 'true'
+        uses: clubcedille/cedille-workflows/.github/actions/kyverno-policy-check@master
+        with:
+          changed-files: ${{ steps.changed-files.outputs.all_changed_files }}
+          policy-dir: ${{ inputs.policy-dir }}
+          roots: ${{ inputs.roots }}
+          kyverno-version: ${{ inputs.kyverno-version }}
+          yq-version: ${{ inputs.yq-version }}

@@ -12,6 +12,10 @@ jobs:
     uses:
       clubcedille/cedille-workflows/.github/workflows/kubeconform.yml@master
 
+  kyverno-policy-check:
+    uses:
+      clubcedille/cedille-workflows/.github/workflows/kyverno-policy-check.yml@master
+
   deprecated-apis-check:
     uses:
       clubcedille/cedille-workflows/.github/workflows/pluto-deprecated-apis.yml@master
