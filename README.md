@@ -56,3 +56,27 @@ the plans directly. It renders:
 
 This replaces the older per-module `tofu-plan-comment` action for matrix-based
 plan workflows.
+
+## Omni Kubernetes kubeconfig (`setup-omni-kubeconfig`)
+
+`setup-omni-kubeconfig` downloads `omnictl` from the Omni endpoint, generates a
+short-lived service-account kubeconfig, and exports `KUBE_CONFIG_PATH` and
+`KUBECONFIG` for subsequent steps. Its `post` step removes the temporary
+kubeconfig and binary from the runner.
+
+It expects `OMNI_ENDPOINT` and `OMNI_SERVICE_ACCOUNT_KEY` in the environment,
+typically exported by `hashicorp/vault-action`:
+
+```yaml
+- uses: hashicorp/vault-action@v4
+  with:
+    # ...
+    exportEnv: true
+    secrets: |
+      kv/kubernetes/terraform OMNI_ENDPOINT | OMNI_ENDPOINT ;
+      kv/kubernetes/terraform OMNI_SERVICE_ACCOUNT_KEY | OMNI_SERVICE_ACCOUNT_KEY ;
+
+- uses: clubcedille/cedille-workflows/.github/actions/setup-omni-kubeconfig@master
+  with:
+    cluster: k8s-shared
+```
