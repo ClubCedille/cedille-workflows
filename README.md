@@ -80,4 +80,3 @@ typically exported by `hashicorp/vault-action`:
   with:
     cluster: k8s-shared
 ```
-
